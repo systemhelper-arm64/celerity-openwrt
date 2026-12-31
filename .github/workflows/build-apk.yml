@@ -26,16 +26,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: ac2100
+          - name: ramips-mt7621
             target: ramips
             subtarget: mt7621
             arch: mipsel_24kc
-            devices: ac2100
-          - name: ax6s-ax6000
+          - name: mediatek-mt7622
             target: mediatek
             subtarget: mt7622
             arch: aarch64_cortex-a53
-            devices: ax6s-ax6000
     steps:
       - name: Resolve release tag
         id: tag
@@ -149,7 +147,7 @@ jobs:
             exit 1
           fi
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          out="$GITHUB_WORKSPACE/dist/celerity-${VERSION}-r1-${{ matrix.arch }}-${{ matrix.devices }}.apk"
+          out="$GITHUB_WORKSPACE/dist/celerity-${VERSION}-r1-${{ matrix.name }}-${{ matrix.arch }}.apk"
           cp "$apk" "$out"
           echo "built $apk -> $out"
           ls -l "$out"

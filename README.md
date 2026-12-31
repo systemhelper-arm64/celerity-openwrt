@@ -2,7 +2,7 @@
 
 OpenWrt 25.12 (apk) feed and package for
 [celerity](https://github.com/systemhelper-arm64/celerity), built by GitHub
-Actions for the Redmi AC2100, AX6S and AX6000.
+Actions for the `ramips/mt7621` and `mediatek/mt7622` targets.
 
 ## Using as a custom feed (OpenWrt firmware build)
 
@@ -29,14 +29,14 @@ tag; for a private source repository pre-seed `dl/celerity-<version>.tar.gz`
 
 ## Targets
 
-| Artifact | Device | OpenWrt target | Package arch |
-|---|---|---|---|
-| `celerity-<ver>-r1-mipsel_24kc-ac2100.apk` | Redmi AC2100 | `ramips/mt7621` | `mipsel_24kc` |
-| `celerity-<ver>-r1-aarch64_cortex-a53-ax6s-ax6000.apk` | Redmi AX6S / AX6000 | `mediatek/mt7622` | `aarch64_cortex-a53` |
+| Artifact | OpenWrt target | Package arch |
+|---|---|---|
+| `celerity-<ver>-r1-ramips-mt7621-mipsel_24kc.apk` | `ramips/mt7621` | `mipsel_24kc` |
+| `celerity-<ver>-r1-mediatek-mt7622-aarch64_cortex-a53.apk` | `mediatek/mt7622` | `aarch64_cortex-a53` |
 
-AX6S and AX6000 share the `aarch64_cortex-a53` architecture, so one apk covers
-both; the package is built against the OpenWrt 25.12.7 SDK staging libraries and
-depends on `libopenssl`, `libpcre2`, `ca-bundle` (plus `libatomic` on mipsel).
+The packages are built against the corresponding OpenWrt 25.12.7 SDK staging
+libraries and depend on `libopenssl`, `libpcre2`, `ca-bundle` (plus `libatomic`
+on mipsel).
 
 ## Triggering
 
@@ -46,8 +46,8 @@ The workflow runs on:
   the release tag here after building the release binaries);
 - manual `workflow_dispatch` with a `tag` input.
 
-Artifacts are attached to each workflow run (`celerity-apk-ac2100`,
-`celerity-apk-ax6s-ax6000`).
+Artifacts are attached to each workflow run (`celerity-apk-ramips-mt7621`,
+`celerity-apk-mediatek-mt7622`).
 
 ## Required secrets (deploy keys)
 
