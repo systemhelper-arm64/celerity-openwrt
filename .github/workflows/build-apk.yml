@@ -77,7 +77,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential gcc g++ make libncurses-dev rsync gawk wget git \
             unzip file bzip2 xz-utils zstd python3 perl patch cpio bc flex bison \
-            pkg-config libssl-dev zlib1g-dev ca-certificates
+            pkg-config libssl-dev zlib1g-dev ca-certificates aria2
 
       - name: Cache OpenWrt SDK tarball
         uses: actions/cache@v4
@@ -95,30 +95,20 @@ jobs:
           url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${{ matrix.target }}/${{ matrix.subtarget }}/${sdk}.tar.zst"
           tarball="sdk-cache/${sdk}.tar.zst"
           mkdir -p sdk-cache
-          # downloads.openwrt.org is large (~230-250 MB) and occasionally drops
-          # long HTTP/2 streams; use HTTP/1.1 with byte-range resume and retry.
-          attempt=1
-          while [ "$attempt" -le 10 ]; do
-            if [ -f "$tarball" ] && tar --zstd -t -f "$tarball" >/dev/null 2>&1; then
-              break
-            fi
-            if curl -fL --http1.1 -C - --connect-timeout 30 \
-                 --speed-time 60 --speed-limit 10240 -o "$tarball" "$url"; then
-              if tar --zstd -t -f "$tarball" >/dev/null 2>&1; then
-                break
-              fi
-              echo "SDK archive damaged, restarting download" >&2
-              rm -f "$tarball"
-            else
-              echo "SDK download interrupted (attempt ${attempt}), resuming" >&2
-            fi
-            attempt=$((attempt + 1))
-            sleep 5
-          done
-          if [ "$attempt" -gt 10 ]; then
-            echo "error: failed to download $url" >&2
-            exit 1
+          # downloads.openwrt.org is large (~230-250 MB) and individual
+          # connections are slow/flaky from GitHub runners; fetch with parallel
+          # byte ranges and resume/retry.
+          if [ ! -f "$tarball" ] || ! tar --zstd -t -f "$tarball" >/dev/null 2>&1; then
+            rm -f "$tarball" "$tarball.aria2"
+            aria2c --allow-overwrite=true --auto-file-renaming=false --continue=true \
+              --max-connection-per-server=16 --split=16 --min-split-size=1M \
+              --dir=sdk-cache --out="$(basename "$tarball")" \
+              --max-tries=10 --retry-wait=5 --timeout=60 --connect-timeout=30 \
+              --lowest-speed-limit=10K --summary-interval=30 \
+              --console-log-level=notice "$url"
+            rm -f "$tarball.aria2"
           fi
+          tar --zstd -t -f "$tarball" >/dev/null
           mkdir -p sdk
           tar --zstd -xf "$tarball" -C sdk --strip-components=1
 
