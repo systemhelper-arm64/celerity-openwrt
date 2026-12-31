@@ -44,7 +44,9 @@ The workflow runs on:
 
 - a `v*` tag push into this repository (the celerity release workflow pushes
   the release tag here after building the release binaries);
-- manual `workflow_dispatch` with a `tag` input.
+- manual `workflow_dispatch` with a `tag` input (`vX.Y.Z` or `vX.Y.Z-rN`;
+  `-rN` rebuilds the package against celerity tag `vX.Y.Z` and publishes
+  `vX.Y.Z-rN`).
 
 Artifacts are attached to each workflow run (`celerity-apk-ramips-mt7621`,
 `celerity-apk-mediatek-mt7622`). After both builds succeed, the workflow also
@@ -70,16 +72,38 @@ direction and store the private key as a repository secret:
 
 ```sh
 apk add --allow-untrusted ./celerity-<version>-r<release>-<target>-<arch>.apk
-# edit /etc/celerity/celerity.conf, then:
+# edit the daemon configuration (the packaged file is the sanitized example)
+vi /etc/celerity/celerity.conf
+# adjust the UCI service options, then enable and start the service:
+uci set celerity.main.enabled='1'
+uci commit celerity
 /etc/init.d/celerity enable
 /etc/init.d/celerity start
 ```
 
 The binary is built with `-Dembed_config=false`, so the init script always
-passes `-c /etc/celerity/celerity.conf`.
+passes `-c $(uci get celerity.main.conffile)` (default
+`/etc/celerity/celerity.conf`, installed from `celerity.conf.example`).
+
+`/etc/config/celerity` options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `enabled` | `1` | Start the daemon |
+| `conffile` | `/etc/celerity/celerity.conf` | Text configuration passed to `celerity run -c` |
+| `workdir` | `/usr/share/celerity` | Writable working directory; exported as `HOME` and `CR_RULESET_CACHE=$workdir/rule-sets` |
+| `user` | `root` | Run-as user; TUN and auto_route require root |
+| `log_stderr` | `1` | Route stderr to syslog via procd |
+| `ifaces` (list) | unset | Restart when the listed interfaces come up and bind the instance to them |
+
+`/etc/celerity/` is preserved across sysupgrade via
+`/lib/upgrade/keep.d/celerity`; both `/etc/config/celerity` and
+`/etc/celerity/celerity.conf` are package conffiles.
 
 ## Repository layout
 
 - `net/celerity/Makefile` — OpenWrt package definition (apk; uses meson.mk).
-- `net/celerity/files/celerity.init` — procd init script.
+- `net/celerity/files/celerity.init` — procd init script reading `/etc/config/celerity`.
+- `net/celerity/files/celerity.config` — UCI service configuration (`/etc/config/celerity`).
+- `net/celerity/files/celerity.keep` — sysupgrade keep list for `/etc/celerity/`.
 - `.github/workflows/build-apk.yml` — CI build of the apk packages.

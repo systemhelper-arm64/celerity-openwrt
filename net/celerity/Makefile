@@ -45,6 +45,7 @@ define Package/celerity/description
 endef
 
 define Package/celerity/conffiles
+/etc/config/celerity
 /etc/celerity/celerity.conf
 endef
 
@@ -62,9 +63,12 @@ endef
 
 define Package/celerity/install
 	$(INSTALL_DIR) $(1)/usr/bin $(1)/etc/init.d $(1)/etc/celerity
+	$(INSTALL_DIR) $(1)/etc/config $(1)/lib/upgrade/keep.d
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/celerity $(1)/usr/bin/celerity
 	$(INSTALL_BIN) ./files/celerity.init $(1)/etc/init.d/celerity
+	$(INSTALL_CONF) ./files/celerity.config $(1)/etc/config/celerity
 	$(INSTALL_CONF) $(PKG_BUILD_DIR)/celerity.conf.example $(1)/etc/celerity/celerity.conf
+	$(INSTALL_DATA) ./files/celerity.keep $(1)/lib/upgrade/keep.d/celerity
 endef
 
 $(eval $(call BuildPackage,celerity))

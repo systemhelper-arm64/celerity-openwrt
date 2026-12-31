@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'celerity tag to build (e.g. v0.22.0)'
+        description: 'release tag to build (e.g. v0.22.0 or v0.22.0-r2)'
         required: true
         type: string
 
@@ -63,6 +63,7 @@ jobs:
             pkg_release="${BASH_REMATCH[2]}"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "source_tag=v${version}" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "pkg_release=$pkg_release" >> "$GITHUB_OUTPUT"
 
@@ -73,7 +74,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ env.CELERITY_REPO }}
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: ${{ steps.tag.outputs.source_tag }}
           path: celerity-src
           fetch-depth: 0
           ssh-key: ${{ secrets.CELERITY_DEPLOY_KEY }}
