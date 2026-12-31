@@ -79,6 +79,12 @@ jobs:
             unzip file bzip2 xz-utils zstd python3 perl patch cpio bc flex bison \
             pkg-config libssl-dev zlib1g-dev ca-certificates
 
+      - name: Cache OpenWrt SDK tarball
+        uses: actions/cache@v4
+        with:
+          path: sdk-cache
+          key: openwrt-sdk-${OPENWRT_VERSION}-${{ matrix.target }}-${{ matrix.subtarget }}-gcc-${SDK_GCC}
+
       - name: Build celerity apk for OpenWrt 25.12
         env:
           VERSION: ${{ steps.tag.outputs.version }}
@@ -87,11 +93,34 @@ jobs:
           set -eu
           sdk="openwrt-sdk-${OPENWRT_VERSION}-${{ matrix.target }}-${{ matrix.subtarget }}_gcc-${SDK_GCC}_musl.Linux-x86_64"
           url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${{ matrix.target }}/${{ matrix.subtarget }}/${sdk}.tar.zst"
-          echo "downloading $url"
-          curl -fsSL -o /tmp/sdk.tar.zst "$url"
+          tarball="sdk-cache/${sdk}.tar.zst"
+          mkdir -p sdk-cache
+          # downloads.openwrt.org is large (~230-250 MB) and occasionally drops
+          # long HTTP/2 streams; use HTTP/1.1 with byte-range resume and retry.
+          attempt=1
+          while [ "$attempt" -le 10 ]; do
+            if [ -f "$tarball" ] && tar --zstd -t -f "$tarball" >/dev/null 2>&1; then
+              break
+            fi
+            if curl -fL --http1.1 -C - --connect-timeout 30 \
+                 --speed-time 60 --speed-limit 10240 -o "$tarball" "$url"; then
+              if tar --zstd -t -f "$tarball" >/dev/null 2>&1; then
+                break
+              fi
+              echo "SDK archive damaged, restarting download" >&2
+              rm -f "$tarball"
+            else
+              echo "SDK download interrupted (attempt ${attempt}), resuming" >&2
+            fi
+            attempt=$((attempt + 1))
+            sleep 5
+          done
+          if [ "$attempt" -gt 10 ]; then
+            echo "error: failed to download $url" >&2
+            exit 1
+          fi
           mkdir -p sdk
-          tar --zstd -xf /tmp/sdk.tar.zst -C sdk --strip-components=1
-          rm -f /tmp/sdk.tar.zst
+          tar --zstd -xf "$tarball" -C sdk --strip-components=1
 
           # Package source: git archive of the checked-out main repo tag, named
           # exactly as PKG_SOURCE so the SDK never needs network access to the
