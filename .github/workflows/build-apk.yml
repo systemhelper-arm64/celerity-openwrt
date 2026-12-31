@@ -11,7 +11,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   OPENWRT_VERSION: '25.12.7'
@@ -56,8 +56,15 @@ jobs:
               exit 1
               ;;
           esac
+          version="${tag#v}"
+          pkg_release=1
+          if [[ "$version" =~ ^([0-9][A-Za-z0-9._+~-]*)-r([0-9]+)$ ]]; then
+            version="${BASH_REMATCH[1]}"
+            pkg_release="${BASH_REMATCH[2]}"
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "pkg_release=$pkg_release" >> "$GITHUB_OUTPUT"
 
       - name: Checkout package repository
         uses: actions/checkout@v4
@@ -88,6 +95,7 @@ jobs:
       - name: Build celerity apk for OpenWrt 25.12
         env:
           VERSION: ${{ steps.tag.outputs.version }}
+          PKG_RELEASE: ${{ steps.tag.outputs.pkg_release }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -eu
@@ -120,10 +128,12 @@ jobs:
             -o "$PWD/sdk/dl/celerity-${VERSION}.tar.gz" HEAD
 
           cp -r net/celerity sdk/package/celerity
-          # PKG_VERSION must not be passed as a make command-line override:
-          # OpenWrt propagates command-line variables to dependency sub-makes
-          # (zlib/openssl/pcre2 would look for their own version 0.22.0).
-          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${VERSION}/" sdk/package/celerity/Makefile
+          # PKG_VERSION/PKG_RELEASE must not be passed as make command-line
+          # overrides: OpenWrt propagates command-line variables to dependency
+          # sub-makes (zlib/openssl/pcre2 would look for the wrong version).
+          sed -i -e "s/^PKG_VERSION:=.*/PKG_VERSION:=${VERSION}/" \
+                 -e "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${PKG_RELEASE}/" \
+                 sdk/package/celerity/Makefile
           cd sdk
 
           ./scripts/feeds update base
@@ -165,7 +175,7 @@ jobs:
             exit 1
           fi
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          out="$GITHUB_WORKSPACE/dist/celerity-${VERSION}-r1-${{ matrix.name }}-${{ matrix.arch }}.apk"
+          out="$GITHUB_WORKSPACE/dist/celerity-${VERSION}-r${PKG_RELEASE}-${{ matrix.name }}-${{ matrix.arch }}.apk"
           cp "$apk" "$out"
           echo "built $apk -> $out"
           ls -l "$out"
@@ -176,3 +186,63 @@ jobs:
           name: celerity-apk-${{ matrix.name }}
           path: dist/*.apk
           if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download apk artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          tag="${EVENT_TAG}"
+          version="${tag#v}"
+          pkg_release=1
+          if [[ "$version" =~ ^([0-9][A-Za-z0-9._+~-]*)-r([0-9]+)$ ]]; then
+            version="${BASH_REMATCH[1]}"
+            pkg_release="${BASH_REMATCH[2]}"
+          fi
+          pkg_version="${version}-r${pkg_release}"
+          release_tag="v${pkg_version}"
+
+          mapfile -t files < <(find dist -type f -name '*.apk' | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "error: no apk files under dist" >&2
+            find dist -type f >&2 || true
+            exit 1
+          fi
+
+          notes="$(mktemp)"
+          trap 'rm -f "$notes"' EXIT
+          {
+            echo "OpenWrt 25.12 (apk) packages for celerity ${pkg_version}."
+            echo
+            echo "| Package | OpenWrt target | Arch |"
+            echo "|---|---|---|"
+            echo "| \`celerity-${pkg_version}-ramips-mt7621-mipsel_24kc.apk\` | \`ramips/mt7621\` | \`mipsel_24kc\` |"
+            echo "| \`celerity-${pkg_version}-mediatek-mt7622-aarch64_cortex-a53.apk\` | \`mediatek/mt7622\` | \`aarch64_cortex-a53\` |"
+            echo
+            echo "Install with \`apk add --allow-untrusted <file>\`. Runtime dependencies: \`libopenssl\`, \`libpcre2\`, \`ca-bundle\` (plus \`libatomic\` on mipsel)."
+            echo
+            echo "Assets:"
+            for f in "${files[@]}"; do
+              echo "- \`$(basename "$f")\`"
+            done
+          } > "$notes"
+
+          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$release_tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$release_tag" --repo "$GITHUB_REPOSITORY" \
+              --title "celerity ${pkg_version}" --notes-file "$notes"
+          else
+            gh release create "$release_tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" \
+              --title "celerity ${pkg_version}" --target "$GITHUB_SHA" --notes-file "$notes"
+          fi

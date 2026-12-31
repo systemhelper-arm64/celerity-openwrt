@@ -31,8 +31,8 @@ tag; for a private source repository pre-seed `dl/celerity-<version>.tar.gz`
 
 | Artifact | OpenWrt target | Package arch |
 |---|---|---|
-| `celerity-<ver>-r1-ramips-mt7621-mipsel_24kc.apk` | `ramips/mt7621` | `mipsel_24kc` |
-| `celerity-<ver>-r1-mediatek-mt7622-aarch64_cortex-a53.apk` | `mediatek/mt7622` | `aarch64_cortex-a53` |
+| `celerity-<version>-r<release>-ramips-mt7621-mipsel_24kc.apk` | `ramips/mt7621` | `mipsel_24kc` |
+| `celerity-<version>-r<release>-mediatek-mt7622-aarch64_cortex-a53.apk` | `mediatek/mt7622` | `aarch64_cortex-a53` |
 
 The packages are built against the corresponding OpenWrt 25.12.7 SDK staging
 libraries and depend on `libopenssl`, `libpcre2`, `ca-bundle` (plus `libatomic`
@@ -47,7 +47,10 @@ The workflow runs on:
 - manual `workflow_dispatch` with a `tag` input.
 
 Artifacts are attached to each workflow run (`celerity-apk-ramips-mt7621`,
-`celerity-apk-mediatek-mt7622`).
+`celerity-apk-mediatek-mt7622`). After both builds succeed, the workflow also
+publishes a GitHub release named with the OpenWrt package version
+`v<version>-r<release>` (for example `v0.23.0-r1`) containing the apk files;
+the package version follows the OpenWrt `PKG_VERSION-rPKG_RELEASE` convention.
 
 ## Required secrets (deploy keys)
 
@@ -66,7 +69,7 @@ direction and store the private key as a repository secret:
 ## Install on the router
 
 ```sh
-apk add --allow-untrusted ./celerity-<ver>-r1-<arch>.apk
+apk add --allow-untrusted ./celerity-<version>-r<release>-<target>-<arch>.apk
 # edit /etc/celerity/celerity.conf, then:
 /etc/init.d/celerity enable
 /etc/init.d/celerity start
