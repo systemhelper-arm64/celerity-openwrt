@@ -1,0 +1,162 @@
+name: Build OpenWrt APK
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'celerity tag to build (e.g. v0.22.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  OPENWRT_VERSION: '25.12.7'
+  SDK_GCC: '14.3.0'
+  CELERITY_REPO: ${{ github.repository_owner }}/celerity
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ac2100
+            target: ramips
+            subtarget: mt7621
+            arch: mipsel_24kc
+            devices: ac2100
+          - name: ax6s-ax6000
+            target: mediatek
+            subtarget: mt7622
+            arch: aarch64_cortex-a53
+            devices: ax6s-ax6000
+    steps:
+      - name: Resolve release tag
+        id: tag
+        env:
+          EVENT_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          tag="${EVENT_TAG}"
+          if [ -z "$tag" ]; then
+            echo "error: no tag in repository_dispatch payload or workflow_dispatch input" >&2
+            exit 1
+          fi
+          case "$tag" in
+            v[0-9]*) ;;
+            *) echo "error: tag must look like vX.Y.Z (got '$tag')" >&2; exit 1 ;;
+          esac
+          case "$tag" in
+            *[!A-Za-z0-9._-]*)
+              echo "error: unsupported characters in tag '$tag'" >&2
+              exit 1
+              ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout package repository
+        uses: actions/checkout@v4
+
+      - name: Checkout celerity source at tag
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CELERITY_REPO }}
+          ref: ${{ steps.tag.outputs.tag }}
+          path: celerity-src
+          fetch-depth: 0
+          ssh-key: ${{ secrets.CELERITY_DEPLOY_KEY }}
+
+      - name: Install SDK prerequisites
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential gcc g++ make libncurses-dev rsync gawk wget git \
+            unzip file bzip2 xz-utils zstd python3 perl patch cpio bc flex bison \
+            pkg-config libssl-dev zlib1g-dev ca-certificates
+
+      - name: Build celerity apk for OpenWrt 25.12
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -eu
+          sdk="openwrt-sdk-${OPENWRT_VERSION}-${{ matrix.target }}-${{ matrix.subtarget }}_gcc-${SDK_GCC}_musl.Linux-x86_64"
+          url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${{ matrix.target }}/${{ matrix.subtarget }}/${sdk}.tar.zst"
+          echo "downloading $url"
+          curl -fsSL -o /tmp/sdk.tar.zst "$url"
+          mkdir -p sdk
+          tar --zstd -xf /tmp/sdk.tar.zst -C sdk --strip-components=1
+          rm -f /tmp/sdk.tar.zst
+
+          # Package source: git archive of the checked-out main repo tag, named
+          # exactly as PKG_SOURCE so the SDK never needs network access to the
+          # (private) source repository.
+          mkdir -p sdk/dl
+          git -C celerity-src archive --format=tar.gz \
+            --prefix="celerity-${VERSION}/" \
+            -o "$PWD/sdk/dl/celerity-${VERSION}.tar.gz" HEAD
+
+          cp -r net/celerity sdk/package/celerity
+          # PKG_VERSION must not be passed as a make command-line override:
+          # OpenWrt propagates command-line variables to dependency sub-makes
+          # (zlib/openssl/pcre2 would look for their own version 0.22.0).
+          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${VERSION}/" sdk/package/celerity/Makefile
+          cd sdk
+
+          ./scripts/feeds update base
+          ./scripts/feeds install openssl pcre2
+
+          cat >> .config <<'EOF'
+          CONFIG_PACKAGE_celerity=y
+          CONFIG_PACKAGE_libopenssl=y
+          CONFIG_PACKAGE_libpcre2=y
+          # CONFIG_PACKAGE_libopenssl-afalg is not set
+          # CONFIG_PACKAGE_libopenssl-conf is not set
+          # CONFIG_PACKAGE_libopenssl-devcrypto is not set
+          # CONFIG_PACKAGE_libopenssl-legacy is not set
+          # CONFIG_PACKAGE_libopenssl-padlock is not set
+          # CONFIG_PACKAGE_openssl-util is not set
+          EOF
+          make defconfig
+
+          build_pkg() {
+            pkg="$1"
+            shift
+            log="$PWD/build-$(echo "$pkg" | tr '/' '_').log"
+            if ! make "$pkg/compile" -j"$(nproc)" V=s "$@" >"$log" 2>&1; then
+              tail -n 150 "$log" >&2
+              exit 1
+            fi
+          }
+
+          # Build the runtime dependencies into the SDK staging dir first.
+          build_pkg package/feeds/base/zlib
+          build_pkg package/feeds/base/openssl
+          build_pkg package/feeds/base/pcre2
+          build_pkg package/celerity
+
+          apk=$(find bin/packages -name 'celerity-*.apk' | head -n 1)
+          if [ -z "$apk" ]; then
+            echo "error: celerity apk not found under bin/packages" >&2
+            find bin -type f | sort >&2
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          out="$GITHUB_WORKSPACE/dist/celerity-${VERSION}-r1-${{ matrix.arch }}-${{ matrix.devices }}.apk"
+          cp "$apk" "$out"
+          echo "built $apk -> $out"
+          ls -l "$out"
+
+      - name: Upload apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: celerity-apk-${{ matrix.name }}
+          path: dist/*.apk
+          if-no-files-found: error
