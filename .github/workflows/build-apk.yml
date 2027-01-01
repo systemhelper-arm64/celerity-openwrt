@@ -138,7 +138,7 @@ jobs:
           cd sdk
 
           ./scripts/feeds update base
-          ./scripts/feeds install openssl pcre2
+          ./scripts/feeds install openssl pcre2 ca-certificates
 
           cat >> .config <<'EOF'
           CONFIG_PACKAGE_celerity=y
@@ -231,7 +231,7 @@ jobs:
             echo "| \`celerity-${pkg_version}-ramips-mt7621-mipsel_24kc.apk\` | \`ramips/mt7621\` | \`mipsel_24kc\` |"
             echo "| \`celerity-${pkg_version}-mediatek-mt7622-aarch64_cortex-a53.apk\` | \`mediatek/mt7622\` | \`aarch64_cortex-a53\` |"
             echo
-            echo "Install with \`apk add --allow-untrusted <file>\`. Runtime dependencies: \`libopenssl\`, \`libpcre2\`, \`ca-bundle\` (plus \`libatomic\` on mipsel)."
+            echo "Install with \`apk add --allow-untrusted <file>\`. Runtime dependencies: \`libopenssl\`, \`libpcre2\`, \`ca-bundle\`, \`kmod-tun\` (plus \`libatomic\` on mipsel)."
             echo
             echo "Assets:"
             for f in "${files[@]}"; do

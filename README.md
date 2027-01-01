@@ -35,8 +35,12 @@ tag; for a private source repository pre-seed `dl/celerity-<version>.tar.gz`
 | `celerity-<version>-r<release>-mediatek-mt7622-aarch64_cortex-a53.apk` | `mediatek/mt7622` | `aarch64_cortex-a53` |
 
 The packages are built against the corresponding OpenWrt 25.12.7 SDK staging
-libraries and depend on `libopenssl`, `libpcre2`, `ca-bundle` (plus `libatomic`
-on mipsel).
+libraries and depend on `libopenssl`, `libpcre2`, `ca-bundle`, `kmod-tun` (plus
+`libatomic` on mipsel). `apk` installs those automatically; `kmod-tun` provides
+`/dev/net/tun` for the TUN inbound (`CONFIG_TUN=m` in the OpenWrt kernel).
+`Build/Prepare` pins the `meson.build` project version to `PKG_VERSION` because
+the source tarball is a git archive without `.git`, where meson otherwise falls
+back to a stale hardcoded version for `CR_VERSION`.
 
 ## Triggering
 

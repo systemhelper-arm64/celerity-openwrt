@@ -36,7 +36,7 @@ define Package/celerity
   CATEGORY:=Network
   TITLE:=VLESS + REALITY + Vision proxy daemon
   URL:=https://github.com/systemhelper-arm64/celerity
-  DEPENDS:=+libopenssl +libpcre2 +ca-bundle +(mips||mipsel):libatomic
+  DEPENDS:=+libopenssl +libpcre2 +ca-bundle +kmod-tun +(mips||mipsel):libatomic
 endef
 
 define Package/celerity/description
@@ -47,6 +47,17 @@ endef
 define Package/celerity/conffiles
 /etc/config/celerity
 /etc/celerity/celerity.conf
+endef
+
+# meson.build derives CR_VERSION from `git describe` and falls back to the
+# hardcoded project() version when the source tarball has no .git (git
+# archive). That literal lags release tags, so align it with PKG_VERSION
+# before configuring; fail hard if meson.build no longer has the line.
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	grep -q "^  version: '[^']*'," $(PKG_BUILD_DIR)/meson.build
+	sed -i -e "s/^  version: '[^']*',/  version: '$(PKG_VERSION)',/" $(PKG_BUILD_DIR)/meson.build
+	grep -q "^  version: '$(PKG_VERSION)'," $(PKG_BUILD_DIR)/meson.build
 endef
 
 # Build only the daemon binary (the package does not ship the test binaries
